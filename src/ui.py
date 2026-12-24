@@ -133,7 +133,7 @@ def _scope_line(outcome: Outcome, ds: Dataset) -> str:
     return "Scope: " + (" · ".join(p for p in parts if p) or "all networks")
 
 
-def report(outcome: Outcome, ds: Dataset, index: int, latest: bool) -> None:
+def report(outcome: Outcome, ds: Dataset, index: int, latest: bool, requested_model: str) -> None:
     with st.container(border=True, key=f"case-{index}"):
         st.html(f'<div class="q">{escape(outcome.question)}</div>'
                 f'<div class="scope">{escape(_scope_line(outcome, ds))}</div>')
@@ -152,6 +152,8 @@ def report(outcome: Outcome, ds: Dataset, index: int, latest: bool) -> None:
             _analysis(outcome, index)
         _records(outcome.context)
         timing = f"Retrieval {outcome.retrieval_s:.2f} s, total {outcome.total_s:.1f} s."
+        if outcome.model and outcome.model != requested_model:
+            st.caption(f"{requested_model} was unavailable, so {outcome.model} answered instead.")
         st.caption(f"{timing} Model: {outcome.model}." if outcome.model else f"{timing} No AI model was used.")
 
 

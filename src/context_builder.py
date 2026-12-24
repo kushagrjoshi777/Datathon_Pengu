@@ -6,8 +6,8 @@ from dataclasses import dataclass, field, replace
 from .data_loader import Dataset
 from .data_quality import find_quality_issues
 from .evidence import Evidence
-from .incidents import retrieve_incidents
-from .inventory import retrieve_devices, version_mismatches
+from .incidents import event_order, retrieve_incidents
+from .inventory import retrieve_devices, unhealthy_summary, version_mismatches
 from .metrics import retrieve_metrics
 from .query_analysis import Query
 from .syslog import retrieve_syslog
@@ -51,6 +51,10 @@ def _gather(ds: Dataset, query: Query) -> list[Evidence]:
     ]
     if query.has("versions") or (query.device_ids and query.has("commands")):
         found += version_mismatches(ds.inventory, query)
+    if query.has("alerts"):
+        found += unhealthy_summary(ds.inventory, query)
+    retrieved = {e.id for e in found}
+    found += [order for i in ds.incidents if i["ticket_id"] in retrieved for order in event_order(i)]
     # Warnings are attached only when they concern something that was retrieved.
     direct = {d for e in found
               if e.kind in ("device", "incident", "metric") or e.id.startswith("VER-") for d in e.device_ids}

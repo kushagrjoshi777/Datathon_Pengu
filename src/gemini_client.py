@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 
 from google import genai
 from google.genai import errors, types
@@ -13,10 +14,16 @@ from .response import Analysis, ResponseFormatError, parse_analysis
 
 RETRYABLE = {429, 500, 502, 503, 504}
 MAX_WAIT_S = 20.0
+COOLDOWN_S = 120.0
+_busy_until: dict[str, float] = {}  # models that recently failed, so users do not wait on them again
 
 
 class GeminiError(RuntimeError):
     """An error whose message is safe to show to the user."""
+
+    def __init__(self, message: str, temporary: bool = False):
+        super().__init__(message)
+        self.temporary = temporary  # another model might succeed
 
 
 def redact(text: str, key: str) -> str:
@@ -49,7 +56,9 @@ def generate_analysis(settings: Settings, prompt: str, sleep=time.sleep) -> Anal
         raise GeminiError("No Gemini API key is configured.")
     client = genai.Client(
         api_key=settings.api_key,
-        http_options=types.HttpOptions(timeout=int(settings.timeout_s * 1000), base_url=settings.base_url))
+        # "-latest" model aliases return 404 on v1, the SDK's default.
+        http_options=types.HttpOptions(api_version="v1beta", timeout=int(settings.timeout_s * 1000),
+                                       base_url=settings.base_url))
     config = types.GenerateContentConfig(
         system_instruction=SYSTEM_PROMPT, response_mime_type="application/json", response_schema=Analysis)
     started = time.monotonic()
@@ -66,10 +75,26 @@ def generate_analysis(settings: Settings, prompt: str, sleep=time.sleep) -> Anal
         except ResponseFormatError as exc:
             wait, retryable, message = 0.0, True, str(exc)
         except Exception as exc:  # transport errors: timeouts, DNS, TLS
-            wait, retryable = 0.0, False
-            message = f"Could not reach Gemini ({exc.__class__.__name__}). Check the network connection."
+            slow = "Timeout" in exc.__class__.__name__
+            wait, retryable = 0.0, slow
+            message = f"Gemini did not answer within {settings.timeout_s:.0f} s." if slow else f"Could not reach Gemini ({exc.__class__.__name__}). Check the network connection."
         out_of_time = time.monotonic() - started + wait > settings.timeout_s
         if not retryable or attempt >= settings.max_retries or wait > MAX_WAIT_S or out_of_time:
-            raise GeminiError(message) from None  # the original may contain request details
+            raise GeminiError(message, temporary=retryable) from None  # the original may contain request details
         sleep(wait)
         attempt += 1
+
+
+def generate_with_fallback(settings: Settings, prompt: str, sleep=time.sleep) -> tuple[Analysis, str]:
+    """Try the main model once, then the fallback, and skip a busy main model for a while. Returns the answer and the model that wrote it."""
+    fallback = settings.fallback_model
+    if not fallback or fallback == settings.model:
+        return generate_analysis(settings, prompt, sleep), settings.model
+    if time.monotonic() >= _busy_until.get(settings.model, 0):
+        try:
+            return generate_analysis(replace(settings, max_retries=0), prompt, sleep), settings.model
+        except GeminiError as exc:
+            if not exc.temporary:
+                raise
+            _busy_until[settings.model] = time.monotonic() + COOLDOWN_S
+    return generate_analysis(replace(settings, model=fallback), prompt, sleep), fallback

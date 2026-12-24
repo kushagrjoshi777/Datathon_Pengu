@@ -36,7 +36,7 @@ def evaluate_case(case: dict, ds, settings) -> dict:
     retrieved = [e.id for e in outcome.context.evidence]
     expected = case["expected_evidence"]
     result = {
-        "id": case["id"], "question": case["question"], "follows": case.get("follows"), "mode": outcome.mode,
+        "id": case["id"], "question": case["question"], "follows": case.get("follows"), "mode": outcome.mode, "model": outcome.model,
         "retrieved_evidence": retrieved,
         "missing_evidence": [i for i in expected if i not in retrieved],
         "wrongly_retrieved": [i for i in case.get("forbidden_evidence", []) if i in retrieved],
@@ -60,10 +60,10 @@ def evaluate_case(case: dict, ds, settings) -> dict:
 
 def write_report(results: list[dict], model: str | None, path: Path) -> None:
     lines = ["# Evaluation results", "", f"Run: {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC  ",
-             f"Model: {model or 'none (retrieval only, no answers were generated)'}", "",
+             f"Requested model: {model or 'none (retrieval only, no answers were generated)'}", "",
              "Automatic checks only. This is not an accuracy score.", "",
-             "| ID | Question | Expected evidence found | Evidence check | Missing claims | Latency |",
-             "|---|---|---|---|---|---|"]
+             "| ID | Question | Expected evidence found | Evidence check | Missing claims | Model | Latency |",
+             "|---|---|---|---|---|---|---|"]
     for r in results:
         if r["mode"] == "gemini":
             check = "no issues" if r["evidence_check_passed"] else f"{len(r['unsupported_or_incorrect'])} to review"
@@ -71,7 +71,7 @@ def write_report(results: list[dict], model: str | None, path: Path) -> None:
         else:
             check = claims = "error" if r["error"] else "not run"
             latency = f"{r['retrieval_latency_s']:.3f} s (retrieval)"
-        lines.append(f"| {r['id']} | {r['question']} | {r['expected_evidence_found']} | {check} | {claims} | {latency} |")
+        lines.append(f"| {r['id']} | {r['question']} | {r['expected_evidence_found']} | {check} | {claims} | {r['model'] or 'none'} | {latency} |")
     for r in results:
         lines += ["", f"## {r['id']}: {r['question']}", ""]
         if r["follows"]:
@@ -110,12 +110,12 @@ def main() -> int:
         result = evaluate_case(case, ds, settings)
         results.append(result)
         print(f"{result['id']}  evidence {result['expected_evidence_found']}  {result['mode']}"
-              + (f"  {result['total_latency_s']} s" if result["total_latency_s"] else "")
+              + (f"  {result['model']}  {result['total_latency_s']} s" if result["total_latency_s"] else "")
               + (f"  ERROR: {result['error']}" if result["error"] else ""))
 
     out = HERE / "results"
     out.mkdir(exist_ok=True)
-    stem = "retrieval_only" if args.retrieval_only else f"run_{datetime.now():%Y%m%d_%H%M%S}"
+    stem = "retrieval_only" if args.retrieval_only else f"run_{datetime.now():%Y%m%d_%H%M%S}_{settings.model}"
     model = None if args.retrieval_only else settings.model
     (out / f"{stem}.json").write_text(json.dumps({"model": model, "results": results}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     write_report(results, model, out / f"{stem}.md")

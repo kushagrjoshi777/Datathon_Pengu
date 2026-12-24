@@ -57,7 +57,8 @@ if not history:
     question = ui.suggestions()
 
 for number, outcome in enumerate(history):
-    ui.report(outcome, dataset, number, latest=number == len(history) - 1)
+    ui.report(outcome, dataset, number, latest=number == len(history) - 1,
+              requested_model=settings.model)
 
 typed = st.chat_input("Describe a symptom or ask about a device", max_chars=1000)
 question = typed or question

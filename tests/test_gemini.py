@@ -1,7 +1,10 @@
+from dataclasses import replace
+
 import pytest
 
+from src import gemini_client
 from src.config import Settings
-from src.gemini_client import GeminiError, generate_analysis
+from src.gemini_client import GeminiError, generate_analysis, generate_with_fallback
 from src.pipeline import answer_question
 from src.response import parse_analysis, to_markdown
 from src.validation import validate_analysis
@@ -9,6 +12,11 @@ from tests.gemini_stub import analysis_payload, failure, gemini_stub, success
 
 QUESTION = "Why did the BGP session drop on ROUTER-LAB-01?"
 KEY = "test-key-123"
+
+
+@pytest.fixture(autouse=True)
+def no_busy_models():
+    gemini_client._busy_until.clear()
 
 
 def settings(url):
@@ -27,6 +35,7 @@ def test_end_to_end_through_the_real_sdk(ds):
     assert outcome.mode == "gemini" and outcome.error is None
     assert outcome.validation.passed, outcome.validation.problems()
     sent = requests[0]
+    assert sent["path"].startswith("/v1beta/models/gemini-flash-latest:")
     assert "SNMP-16" in sent["contents"][0]["parts"][0]["text"]
     assert "Never invent" in sent["systemInstruction"]["parts"][0]["text"]
     assert sent["generationConfig"]["responseMimeType"] == "application/json"
@@ -99,3 +108,37 @@ def test_state_changes_always_need_approval(ds, offline, command, kind, approval
 def test_evidence_only_brief_makes_no_diagnosis(ds, offline):
     outcome = answer_question(QUESTION, ds, offline)
     assert outcome.analysis.root_cause.startswith("Not determined") and outcome.analysis.actions == []
+
+
+@pytest.mark.parametrize("first, model, calls", [
+    (success(analysis_payload()), "main", 1), (failure(503), "backup", 2), (failure(429, "retry in 55s"), "backup", 2)])
+def test_fallback_model_is_used_only_when_needed(first, model, calls):
+    with gemini_stub(first, success(analysis_payload())) as (url, requests):
+        _, used = generate_with_fallback(replace(settings(url), model="main", fallback_model="backup"), "prompt")
+    assert used == model and len(requests) == calls and f"/{model}:" in requests[-1]["path"]
+
+
+def test_bad_key_does_not_trigger_the_fallback():
+    with gemini_stub(failure(403)) as (url, requests):
+        with pytest.raises(GeminiError, match="rejected"):
+            generate_with_fallback(replace(settings(url), fallback_model="backup"), "prompt")
+    assert len(requests) == 1
+
+
+def test_port_name_variants_are_recognised(ds, offline):
+    _, v = validated(ds, offline, summary="GigabitEthernet0/0 had CRC errors and Gi0/2 went down.")
+    assert v.passed, v.problems()
+
+
+def test_busy_model_is_skipped_on_the_next_question():
+    with gemini_stub(failure(503), success(analysis_payload())) as (url, requests):
+        config = replace(settings(url), model="main", fallback_model="backup")
+        generate_with_fallback(config, "prompt")
+        generate_with_fallback(config, "prompt")
+    assert [r["path"].split("/")[-1].split(":")[0] for r in requests] == ["main", "backup", "backup"]
+
+
+def test_iso_times_and_missing_source_statements_are_not_flagged(ds, offline):
+    finding = {"statement": "router_syslog.log is unavailable.", "citations": ["router_syslog.log (Syslog): File not found"]}
+    _, v = validated(ds, offline, evidence=[finding], summary="Uptime was last confirmed at 2024-03-15T08:30:00Z, not 09:41.")
+    assert v.unsupported == ["time 09:41"] and not v.unknown_citations and not v.uncited

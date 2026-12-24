@@ -45,7 +45,7 @@ Create a key in [Google AI Studio](https://aistudio.google.com/apikey), then eit
 - paste it into the sidebar, which keeps it for that browser session only, or
 - copy `.env.example` to `.env` and set `GEMINI_API_KEY`.
 
-The default model is `gemini-flash-latest`; change it with `GEMINI_MODEL`. The app uses the `google-genai` SDK because Google has deprecated `google-generativeai`, which the prototype used.
+The default model is `gemini-flash-latest`; change it with `GEMINI_MODEL`. If it is overloaded, rate limited or slower than 40 s, `gemini-3.5-flash-lite` answers instead (`GEMINI_FALLBACK_MODEL`), the busy model is skipped for two minutes, and the report names the model used. The app uses the `google-genai` SDK because Google has deprecated `google-generativeai`, which the prototype used.
 
 **Without a key** the app still retrieves evidence, computes impact and draws charts. It does not guess a root cause.
 
@@ -96,7 +96,7 @@ Retrieval is keyword-based with structured filters. There are no embeddings, vec
 1. **Scope.** The question is matched to devices ("router lab 1" and "D001" both work), networks, tickets, severities and times. A follow-up such as "Has this happened before?" keeps the previous scope.
 2. **Filter.** Once a network is in scope, records from other networks are excluded.
 3. **Score.** Rare matching words count more, with boosts for named devices, critical status and time matches. A small synonym list links words such as "offline" and "unreachable".
-4. **Compute.** Code, not the model, works out metric trends, version differences and which devices lose every path to a router.
+4. **Compute.** Code, not the model, works out metric trends, version differences, the order of incident events, and which devices lose every path to a router.
 5. **Trim.** The best records are kept within about 14,000 characters. Each has an id such as `SNMP-16`, which is line 16 of `snmp_metrics.csv`.
 
 A question about an unknown device gets a "not in the inventory" note, never another device's data.
@@ -130,7 +130,14 @@ python -m evaluation.run_evaluation --delay 10         # for low rate limits
 
 `evaluation/benchmark.json` holds the ten challenge questions, each with hand-picked expected evidence and required facts. For each one, the script records the question, retrieved evidence, answer, unsupported claims, missing claims and latency in `evaluation/results/`. Fill in the `human_verdict` field yourself: the automatic checks look for specific facts and do not judge correctness.
 
-**Current status:** retrieval finds all the expected evidence for the ten questions ([results](evaluation/results/retrieval_only.md)). The rules were tuned on these same questions, so this shows no regressions, not general accuracy. **Answers from the live Gemini model have not been evaluated yet.** The automated tests use a local stand-in for the API.
+**Current status** (24 December 2026)
+
+- Retrieval finds all the expected evidence for the ten questions ([results](evaluation/results/retrieval_only.md)).
+- A live run answered all ten, and the automatic checks found no unsupported identifiers or missing facts ([results](evaluation/results/run_20261224_174755_gemini-flash-latest.md)). Nine answers took 2–7 s and the first took 30 s, because it waited for the overloaded main model first.
+- **All ten answers came from the fallback model, `gemini-3.5-flash-lite`.** `gemini-flash-latest` was overloaded during testing, so its answers have not been evaluated.
+- Known miss: asked which devices have critical alerts, the model left out LB-LAB-02, which is down, although the evidence listed it.
+
+Retrieval rules and the prompt were adjusted using these same ten questions, so the results show how the app handles the benchmark, not how accurate it is in general. Nobody has completed the human review fields yet.
 
 ## Limitations
 

@@ -52,7 +52,7 @@ def gemini_stub(*replies, port: int = 0):
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            requests.append(json.loads(body))
+            requests.append({**json.loads(body), "path": self.path})
             code, reply = replies[min(len(requests), len(replies)) - 1]
             data = json.dumps(reply).encode()
             self.send_response(code)

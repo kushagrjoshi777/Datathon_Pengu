@@ -8,7 +8,7 @@ from .charts import Chart, build_charts
 from .config import Settings
 from .context_builder import Context, build_context
 from .data_loader import Dataset
-from .gemini_client import GeminiError, generate_analysis
+from .gemini_client import GeminiError, generate_with_fallback
 from .prompts import build_prompt
 from .query_analysis import Query, analyse_query
 from .response import Analysis, evidence_brief
@@ -45,9 +45,9 @@ def answer_question(question: str, ds: Dataset, settings: Settings, previous: Ou
         if query.carried_over and previous and previous.mode == "gemini" and previous.analysis:
             carried = f"Question: {previous.question}\nAnswer: {previous.analysis.summary}"
         try:
-            draft = generate_analysis(settings, build_prompt(question, context.text, carried))
+            draft, outcome.model = generate_with_fallback(settings, build_prompt(question, context.text, carried))
             outcome.analysis, outcome.validation = validate_analysis(draft, context, ds)
-            outcome.mode, outcome.model = "gemini", settings.model
+            outcome.mode = "gemini"
         except GeminiError as exc:
             outcome.error = str(exc)
     if outcome.mode == "evidence_only":

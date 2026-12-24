@@ -1,6 +1,8 @@
 """Incident ticket retrieval."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 from .evidence import Evidence, keyword_scores
@@ -87,3 +89,34 @@ def _to_evidence(incident: dict, score: float) -> Evidence:
         ticket, "incident", SOURCE, " | ".join(fields), score,
         tuple(incident.get("affected_devices") or []), incident.get("affected_network"),
         {f"{ticket}/T{n}": f"{step.get('time')} {step.get('event')}" for n, step in enumerate(timeline, 1)})
+
+
+# Events that are tempting to name as a cause, so their place in the sequence is spelled out.
+TRIGGER_RE = re.compile(r"crash|upgrade|maintenance|restart|chang", re.I)
+
+
+def event_order(incident: dict) -> list[Evidence]:
+    """State what was recorded before and after each candidate trigger, and how far apart."""
+    ticket = incident["ticket_id"]
+    steps = [(n, ts, str(s.get("event"))) for n, s in enumerate(incident.get("timeline") or [], 1)
+             if (ts := event_time(s, incident)) is not None]
+    lines = []
+    for n, when, event in steps:
+        if not TRIGGER_RE.search(event) or "auto-" in event:
+            continue
+        earlier = [f"'{e}' (T{m})" for m, ts, e in steps if ts < when and "created" not in e]
+        later = [(m, ts, e) for m, ts, e in steps if ts > when and "created" not in e]
+        text = f"'{event}' (T{n}) was recorded"
+        if earlier:
+            text += f" AFTER {', '.join(earlier)}, so on the recorded times it did not cause them"
+        if later:
+            m, ts, e = later[0]
+            minutes = int((ts - when).total_seconds() // 60)
+            gap = f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+            text += f"{'; and' if earlier else ''} {gap} before '{e}' (T{m})"
+        lines.append(text + ".")
+    if not lines:
+        return []
+    return [Evidence(f"ORDER-{ticket}", "derived", f"computed from {ticket} timeline",
+                     " ".join(lines) + " Recorded times may lag the real events.", 8.0,
+                     tuple(incident.get("affected_devices") or []), incident.get("affected_network"))]

@@ -102,3 +102,15 @@ def test_chart_for_absent_metric_is_empty(ds):
 
 def test_helm_chart_is_not_a_chart_request(ds):
     assert not analyse_query("Did the Helm chart upgrade break the UPF?", ds).has("chart")
+
+
+def test_event_order_is_computed(ds):
+    order = {e.id: e.text for e in context(ds, "Summarise all P1 incidents").evidence}
+    router = order["ORDER-INC-2024-0315-001"]
+    assert "'bgpd process crash detected' (T6) was recorded AFTER" in router and "session dropped' (T4)" in router
+    assert "14 h 8 min before 'UPF pod entered CrashLoopBackOff'" in order["ORDER-INC-2024-0315-003"]
+
+
+def test_unhealthy_devices_are_listed_completely(ds):
+    text = next(e.text for e in context(ds, "Which devices have critical alerts?").evidence if e.id == "NOT-UP")
+    assert all(name in text for name in ("ROUTER-LAB-01", "SW-LAB-02", "LB-LAB-02", "5G-UPF-01"))

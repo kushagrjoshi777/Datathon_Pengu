@@ -61,3 +61,18 @@ def version_mismatches(df: pd.DataFrame, query) -> list[Evidence]:
             7.0 if len(networks) == 1 else 5.0, tuple(group["device_id"]),
             networks[0] if len(networks) == 1 else None))
     return out
+
+
+def unhealthy_summary(df: pd.DataFrame, query) -> list[Evidence]:
+    """One complete list of devices that are not UP, so none is dropped from an answer."""
+    if df.empty:
+        return []
+    rows = df[df["status"].str.upper() != "UP"]
+    if query.networks:
+        rows = rows[rows["lab_network"].isin(query.networks)]
+    if rows.empty:
+        return []
+    return [Evidence("NOT-UP", "derived", "computed from device_inventory.csv lines " + ", ".join(map(str, rows["row_no"])),
+                     f"All {len(rows)} devices whose inventory status is not UP: "
+                     + "; ".join(f"{r.device_name}={r.status} ({r.lab_network})" for r in rows.itertuples()),
+                     9.0, tuple(rows["device_id"]), None)]
