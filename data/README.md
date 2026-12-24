@@ -1,16 +1,13 @@
 # Data files
 
-Place the supplied synthetic hackathon data files in this folder:
+Synthetic hackathon data for a telecom R&D lab. The app only reads these files.
 
-- router_syslog.log
-- device_inventory.csv
-- snmp_metrics.csv
-- network_topology.json
-- incident_tickets.json
+| File | Status | Contents |
+|---|---|---|
+| `device_inventory.csv` | supplied | 15 devices in four lab networks |
+| `snmp_metrics.csv` | supplied | 37 samples, 2024-03-15 08:00 to 08:30 UTC |
+| `network_topology.json` | supplied | NET-LAB-ALPHA only: 7 nodes, 7 links, routing protocols, VLANs |
+| `incident_tickets.json` | supplied | 3 tickets with timelines |
+| `router_syslog.log` | **not supplied** | Add your copy here; the app picks it up automatically |
 
-The repository package includes the CSV and JSON files available when it was prepared.
-The router_syslog.log file was not present in the files available for packaging, so add
-your own copy before running full syslog analysis.
-
-Only publish data you are permitted to share. Remove secrets and confidential network
-information before making this repository public.
+Only publish data you are allowed to share. Remove secrets and confidential network details first.

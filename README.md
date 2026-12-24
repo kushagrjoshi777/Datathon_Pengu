@@ -1,113 +1,143 @@
 # AI-Powered Network Troubleshooting Assistant
 
-A Gemini-powered prototype for telecom test-lab troubleshooting. It accepts natural-language questions and assembles relevant context from syslogs, SNMP metrics, device inventory, network topology and historical incident tickets. Gemini uses that context to produce a structured root-cause analysis, evidence, remediation guidance and impact summary.
+Ask a question about a lab outage in plain English and get a root-cause analysis that cites the records it rests on. Built with Streamlit, Pandas, Plotly and Google Gemini.
+
+![Home screen](docs/home.png)
+
+## Problem
+
+Telecom R&D labs have recurring outages. According to the challenge brief, engineers spend about 2–4 hours per incident working through syslogs, SNMP metrics, inventories, topology and old tickets by hand. This project brings those sources together behind one question box.
+
+The 2–4 hours is the brief's baseline and 60 seconds is its response target. Neither is a measured result of this project.
 
 ## Recognition
 
-**Best Idea Award — DATATHON 2.0**, a national-level intercollegiate competition organized by SRM Institute of Science and Technology's Faculty of Management. The project was recognized among the top 10 teams. The team reported participation from 150+ teams and 30+ colleges.
+**Best Idea Award, DATATHON 2.0**, a national-level intercollegiate competition organised by the Faculty of Management, SRM Institute of Science and Technology. The project placed among the top 10 teams. The team reported 150+ teams and 30+ colleges taking part.
 
-## Features
-
-- Natural-language troubleshooting chat built with Streamlit.
-- Gemini API for contextual reasoning and structured diagnostic responses.
-- Keyword-based retrieval of relevant syslog lines and historical incidents.
-- Structured filtering of SNMP metrics and device inventory using Pandas.
-- Topology-aware context extraction from JSON network links and nodes.
-- Evidence-focused prompting: the model is instructed not to invent missing lab facts.
-- Optional SNMP charts when a user explicitly asks for a graph/chart/visualization.
-- Session-based conversation history.
-
-## Architecture
-
-1. **Data ingestion:** Load local `.log`, `.csv` and `.json` files from `data/`.
-2. **Context retrieval:** Match query terms against syslogs and incident text; filter inventory and metrics; extract relevant topology facts.
-3. **Context engineering:** Assemble retrieved records into a bounded context block.
-4. **LLM reasoning:** Send the question and context to Gemini with instructions to distinguish facts from hypotheses and cite available evidence.
-5. **Presentation:** Display the response in a Streamlit chat interface; render charts only when requested and only from available numeric SNMP data.
-
-> This prototype uses keyword-based retrieval and structured filtering. It does not currently implement embedding-based semantic search, a vector database, autonomous tool calling, or automatic network remediation.
-
-## Project structure
-
-```text
-ai-powered-network-troubleshooting-assistant/
-├── app.py
-├── requirements.txt
-├── .gitignore
-├── .env.example
-├── README.md
-└── data/
-    ├── README.md
-    ├── device_inventory.csv
-    ├── snmp_metrics.csv
-    ├── network_topology.json
-    ├── incident_tickets.json
-    └── router_syslog.log       # add the supplied syslog file here
-```
+This repository is a rebuild of that prototype. The first commit holds the original code.
 
 ## Setup
 
-### 1. Create and activate a virtual environment
+Needs Python 3.11 or newer (tested on 3.13).
 
-**Windows (PowerShell):**
 ```powershell
+# Windows PowerShell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-```
-
-**macOS/Linux:**
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-### 2. Install dependencies
-
-```bash
 pip install -r requirements.txt
-```
-
-### 3. Add the data files
-
-Place the five supplied data files in the `data/` directory. The app can start without `router_syslog.log`, but syslog-based analysis will be incomplete until that file is added.
-
-Expected filenames:
-- `router_syslog.log`
-- `device_inventory.csv`
-- `snmp_metrics.csv`
-- `network_topology.json`
-- `incident_tickets.json`
-
-### 4. Run the app
-
-```bash
 streamlit run app.py
 ```
 
-Open the local URL printed by Streamlit (usually `http://localhost:8501`), then enter your Gemini API key in the sidebar.
+```bash
+# macOS / Linux
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+streamlit run app.py
+```
 
-Alternatively, set `GEMINI_API_KEY` as an environment variable before starting Streamlit.
+Open http://localhost:8501.
 
-## Example prompts
+### Gemini API key
 
-- Why did the BGP session on ROUTER-LAB-01 drop?
-- What happened to ROUTER-LAB-01 around 08:15?
-- Has a similar CPU and BGP issue happened before?
-- Compare the software versions of ROUTER-LAB-01 and ROUTER-LAB-02.
-- Which devices are connected to ROUTER-LAB-01?
-- Show a graph of CPU utilization for ROUTER-LAB-01.
+Create a key in [Google AI Studio](https://aistudio.google.com/apikey), then either:
 
-## Evaluation and limitations
+- paste it into the sidebar, which keeps it for that browser session only, or
+- copy `.env.example` to `.env` and set `GEMINI_API_KEY`.
 
-The prototype was exercised using the supplied sample troubleshooting scenarios. A formal, independently measured benchmark accuracy or production MTTR reduction has not been established. The reported 2–4 hour MTTR describes the problem statement's current-state baseline, not a measured result from this prototype.
+The default model is `gemini-flash-latest`; change it with `GEMINI_MODEL`. The app uses the `google-genai` SDK because Google has deprecated `google-generativeai`, which the prototype used.
 
-- Retrieval is keyword-based, so paraphrased queries may miss relevant records.
-- The model may still make mistakes; engineers should verify evidence and validate remediation commands before execution.
-- The app analyzes supplied files; it does not connect to production network devices or execute configuration changes.
-- Conversation history is held in Streamlit session state and is not a persistent knowledge base.
+**Without a key** the app still retrieves evidence, computes impact and draws charts. It does not guess a root cause.
 
-## Security
+**Privacy:** with a key, your question and the retrieved records are sent to Google. The reporter and assignee e-mail fields of tickets are left out.
 
-- Never commit API keys. Use the sidebar input or an environment variable.
-- Review data files before publishing; remove any personal, confidential or organization-sensitive information.
-- Do not upload real network credentials, private IP plans, or proprietary logs to a public repository.
+## Sample questions
+
+- Why did the BGP session drop on ROUTER-LAB-01?
+- Has this happened before? *(as a follow-up)*
+- What is the impact of ROUTER-LAB-01 going offline?
+- Which devices have critical alerts?
+- What happened between 08:10 and 08:20?
+- Summarise all P1 incidents
+- Plot CPU utilisation for ROUTER-LAB-01
+- Compare CPU across devices
+
+![CPU chart](docs/chart.png)
+
+## Architecture
+
+```text
+Question
+  -> query_analysis    devices, networks, tickets, time window, intent
+  -> retrievers        syslog, metrics, inventory, topology, incidents, data_quality
+  -> context_builder   rank, trim to budget, give every record an id
+  -> gemini_client     structured JSON answer, retries, safe errors
+  -> validation        check the answer against the evidence
+  -> ui                six-section report, charts, source records
+```
+
+| Path | Role |
+|---|---|
+| `app.py` | Streamlit entry point |
+| `src/pipeline.py` | Runs the steps above |
+| `src/data_loader.py` | Loads and validates the five files |
+| `src/syslog.py`, `metrics.py`, `inventory.py`, `topology.py`, `incidents.py` | One retriever per source |
+| `src/data_quality.py` | Finds contradictions between sources |
+| `src/query_analysis.py`, `evidence.py`, `context_builder.py` | Scope, scoring and context |
+| `src/prompts.py`, `gemini_client.py`, `response.py` | Prompt, API call and answer schema |
+| `src/validation.py` | Evidence check and approval rules |
+| `src/charts.py`, `ui.py` | Plotly charts and page rendering |
+| `evaluation/`, `tests/` | Benchmark and automated tests |
+
+## How retrieval works
+
+Retrieval is keyword-based with structured filters. There are no embeddings, vector database or semantic search.
+
+1. **Scope.** The question is matched to devices ("router lab 1" and "D001" both work), networks, tickets, severities and times. A follow-up such as "Has this happened before?" keeps the previous scope.
+2. **Filter.** Once a network is in scope, records from other networks are excluded.
+3. **Score.** Rare matching words count more, with boosts for named devices, critical status and time matches. A small synonym list links words such as "offline" and "unreachable".
+4. **Compute.** Code, not the model, works out metric trends, version differences and which devices lose every path to a router.
+5. **Trim.** The best records are kept within about 14,000 characters. Each has an id such as `SNMP-16`, which is line 16 of `snmp_metrics.csv`.
+
+A question about an unknown device gets a "not in the inventory" note, never another device's data.
+
+### What the evidence check does
+
+After Gemini answers, code confirms that cited ids exist and that device names, tickets, IP addresses, interfaces, clock times and percentages appear in the evidence. It also flags devices from other networks and unsupported "resolved" claims, and marks state-changing actions as needing human approval.
+
+It **cannot** tell whether the reasoning is right. Confidence is the model's explained judgement, not a calibrated probability.
+
+## Known contradictions in the supplied data
+
+The app reports these instead of hiding them:
+
+- The BGP peer in INC-2024-0315-001 (`10.0.0.3`) is not a configured peer or an inventory address.
+- CPU at 08:20 is 82% and labelled CRITICAL, but the critical threshold is 90%.
+- LB-LAB-02 was last seen at 06:45, an hour before its ticket marks it as lost and before SW-LAB-02 failed.
+- The three "similar" past incidents are ids only, so their causes and fixes are unknown.
+- Both ASR 9000 routers are listed with IOS-XE. That platform normally runs IOS XR, so check command syntax.
+
+## Tests and evaluation
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+
+python -m evaluation.run_evaluation --retrieval-only   # no key needed
+python -m evaluation.run_evaluation                    # calls Gemini
+python -m evaluation.run_evaluation --delay 10         # for low rate limits
+```
+
+`evaluation/benchmark.json` holds the ten challenge questions, each with hand-picked expected evidence and required facts. For each one, the script records the question, retrieved evidence, answer, unsupported claims, missing claims and latency in `evaluation/results/`. Fill in the `human_verdict` field yourself: the automatic checks look for specific facts and do not judge correctness.
+
+**Current status:** retrieval finds all the expected evidence for the ten questions ([results](evaluation/results/retrieval_only.md)). The rules were tuned on these same questions, so this shows no regressions, not general accuracy. **Answers from the live Gemini model have not been evaluated yet.** The automated tests use a local stand-in for the API.
+
+## Limitations
+
+- `router_syslog.log` was not supplied. The parser handles common Cisco and ISO formats but has only been tested on made-up lines.
+- Keyword retrieval can miss unusual wording.
+- Topology covers NET-LAB-ALPHA only, so downstream impact cannot be computed for the other networks.
+- Impact analysis is graph reachability. It does not model failover, capacity or services.
+- The data is a 30-minute snapshot, not a live feed.
+- The conversation is lost when the page is reloaded.
+- The app never connects to devices or runs commands. Review every suggestion before using it.
